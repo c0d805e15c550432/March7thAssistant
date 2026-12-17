@@ -14569,3 +14569,63 @@ msgstr "macOS 推薦使用「系統內建（WebKit）」，免下載且支援無
 
 msgid "推荐选择系统内置（WebKit），无需额外下载；集成浏览器会在首次运行时自动下载"
 msgstr "推薦選擇系統內建（WebKit），無需額外下載；整合瀏覽器會在首次執行時自動下載"
+
+#: app/content/tasks/universe.py:60
+msgid "自动应用局内攻略"
+msgstr "自動套用局內攻略"
+
+#: app/content/tasks/universe.py:61
+msgid "开局从前四条攻略中选择收藏最多的一条，使用第一支推荐队伍"
+msgstr "開局從前四篇攻略中選擇收藏數最多的一篇，使用第一支推薦隊伍"
+
+#: app/content/tasks/universe.py:67
+msgid "优先选择未收集的卡片"
+msgstr "優先選擇未收集的卡片"
+
+#: app/content/tasks/universe.py:68
+msgid "图鉴未收集的方程、祝福、奇物和奇迹优先于其他选项"
+msgstr "優先選擇圖鑑未收集的方程、祝福、奇物和奇蹟"
+
+#: app/content/tasks/universe.py:74
+msgid "优先选择已展开的方程"
+msgstr "優先選擇已展開的方程"
+
+#: app/content/tasks/universe.py:75
+msgid "优先级低于未收集，高于攻略推荐"
+msgstr "優先順序低於未收集，高於攻略推薦"
+
+#: app/content/tasks/universe.py:81
+msgid "优先选择推荐卡片"
+msgstr "優先選擇推薦卡片"
+
+#: app/content/tasks/universe.py:82
+msgid "先选橙色书，再选蓝色书或普通建议，优先级高于品质"
+msgstr "先選橘色書，再選藍色書或一般建議，優先於品質"
+
+#: app/content/tasks/universe.py:88
+msgid "优先选择高品质卡片"
+msgstr "優先選擇高品質卡片"
+
+#: app/content/tasks/universe.py:89
+msgid "同品质选最左一张，无法判断品质时选中间"
+msgstr "同品質選最左邊一張，無法判斷品質時選中間"
+
+#: app/content/tasks/universe.py:95
+msgid "战前使用秘技"
+msgstr "戰前使用秘技"
+
+#: app/content/tasks/universe.py:96
+msgid "靠近并识别到敌人后先用秘技，再普攻。按键跟随游戏设置"
+msgstr "靠近並辨識到敵人後先用秘技，再普攻。按鍵依遊戲設定"
+
+#: app/content/tasks/universe.py:102
+msgid "秘技后等待时间"
+msgstr "秘技後等待時間"
+
+#: app/content/tasks/universe.py:103
+msgid "使用秘技后等待几秒再普攻"
+msgstr "使用秘技後等待幾秒再普攻"
+
+#: module/settings_registry.py:345
+msgid "秘技（清体力、逐光捡金和差分宇宙）"
+msgstr "秘技（消耗開拓力、逐光撿金和差分宇宙）"

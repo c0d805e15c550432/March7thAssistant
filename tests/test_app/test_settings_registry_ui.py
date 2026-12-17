@@ -71,6 +71,28 @@ def test_every_registered_widget_and_every_built_card(pages):
     assert host.universeEnableCard.isExpand
 
 
+def test_divergent_strategy_defaults_and_persistence(pages):
+    from app.card.stationprioritysettingcard import DEFAULT_STATION_PRIORITY
+
+    _, hosts = pages
+    host = hosts["universe"]
+    switches = ("divergent_guide_enable", "divergent_prefer_new", "divergent_prefer_expanded",
+                "divergent_prefer_recommended", "divergent_prefer_quality", "divergent_technique_enable")
+    for key in switches:
+        switch = card_for(key, host).switchButton
+        assert switch.isChecked()
+        switch.setChecked(False)
+    slider = card_for("divergent_technique_delay", host).slider
+    assert slider.value() == 2
+    slider.setValue(4)
+    saved = YAML(typ="safe").load(Path(cfg.config_path))
+    assert all(saved[key] is False for key in switches)
+    assert saved["divergent_technique_delay"] == 4
+    priority = saved["divergent_station_priority"]
+    assert priority == DEFAULT_STATION_PRIORITY
+    assert all(priority["精英"] > value for key, value in priority.items() if key != "精英")
+
+
 def test_backend_visibility_and_running_guard(pages, monkeypatch):
     from app.content import backend
     window, hosts = pages

@@ -55,6 +55,54 @@ def build(host):
         texts={f"{tr('难度')} Ⅰ": 1, f"{tr('难度')} Ⅱ": 2, f"{tr('难度')} Ⅲ": 3, f"{tr('难度')} Ⅳ": 4, f"{tr('难度')} Ⅴ": 5, f"{tr('难度')} Ⅹ{tr('（星阶模式）')}": 6},
         parent=host.card_parent,
     )
+    host.divergentGuideCard = SwitchSettingCard1(
+        UiIcon.COMPASS,
+        tr("自动应用局内攻略"),
+        tr("开局从前四条攻略中选择收藏最多的一条，使用第一支推荐队伍"),
+        "divergent_guide_enable",
+        parent=host.card_parent,
+    )
+    host.divergentNewCard = SwitchSettingCard1(
+        UiIcon.LIST,
+        tr("优先选择未收集的卡片"),
+        tr("图鉴未收集的方程、祝福、奇物和奇迹优先于其他选项"),
+        "divergent_prefer_new",
+        parent=host.card_parent,
+    )
+    host.divergentExpandedCard = SwitchSettingCard1(
+        UiIcon.OPTIONS,
+        tr("优先选择已展开的方程"),
+        tr("优先级低于未收集，高于攻略推荐"),
+        "divergent_prefer_expanded",
+        parent=host.card_parent,
+    )
+    host.divergentRecommendationCard = SwitchSettingCard1(
+        UiIcon.STAR,
+        tr("优先选择推荐卡片"),
+        tr("先选橙色书，再选蓝色书或普通建议，优先级高于品质"),
+        "divergent_prefer_recommended",
+        parent=host.card_parent,
+    )
+    host.divergentQualityCard = SwitchSettingCard1(
+        UiIcon.DIAMOND,
+        tr("优先选择高品质卡片"),
+        tr("同品质选最左一张，无法判断品质时选中间"),
+        "divergent_prefer_quality",
+        parent=host.card_parent,
+    )
+    host.divergentTechniqueCard = SwitchSettingCard1(
+        UiIcon.WAND,
+        tr("战前使用秘技"),
+        tr("靠近并识别到敌人后先用秘技，再普攻。按键跟随游戏设置"),
+        "divergent_technique_enable",
+        parent=host.card_parent,
+    )
+    host.divergentTechniqueDelayCard = RangeSettingCard1(
+        "divergent_technique_delay", [0, 10], UiIcon.CLOCK,
+        tr("秘技后等待时间"),
+        tr("使用秘技后等待几秒再普攻"),
+        parent=host.card_parent,
+    )
     host.stationPriorityCard = StationPrioritySettingCard(
         UiIcon.LIST,
         tr('站点优先级'),

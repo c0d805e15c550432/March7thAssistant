@@ -17,6 +17,7 @@ import time
 import os
 import re
 from tasks.power.power import Power
+from tasks.weekly import divergent_cards
 from tasks.weekly.weekly_reward import claim_weekly_reward
 
 
@@ -28,6 +29,7 @@ class DivergentUniverse:
         self.process_stage: bool = False  # 是否正在处理关卡中
         self.end_loop: bool = False  # 是否结束主循环
         self._save_attempted: bool = False  # 本轮是否尝试过存档
+        self._guide_pending = False  # 仅新开局的首个方程界面允许自动更换编队
         self.stage_finish: bool = False  # 是否完成当前阶段
         self.unsupported_area: bool = False  # 是否遇到暂不支持区域
 
@@ -121,7 +123,7 @@ class DivergentUniverse:
         if universe_type is None:
             universe_type = cfg.weekly_divergent_type
         if self.start_war(universe_type):
-            return self.loop()
+            return self.loop(new_run=True)
         return False
 
     def get_reward(self):
@@ -226,7 +228,7 @@ class DivergentUniverse:
                         auto.press_key("esc")
             time.sleep(1.0)
 
-    def loop(self) -> bool:
+    def loop(self, *, new_run=False) -> bool:
         """
         差分宇宙任务主循环
         """
@@ -236,6 +238,7 @@ class DivergentUniverse:
         self.process_stage = False  # 重置关卡处理状态
         self.end_loop = False  # 重置结束循环标志
         self._save_attempted = False  # 每轮探索最多尝试一次存档
+        self._guide_pending = new_run and cfg.divergent_guide_enable
         self.stage_finish = False  # 重置阶段完成标志
         self.unsupported_area = False  # 重置暂不支持区域标志
 
@@ -315,6 +318,7 @@ class DivergentUniverse:
             stage_text
         )
         if stage_match:
+            self._guide_pending = False
             current, total, plane, station = stage_match.groups()
 
             # 修复 OCR 识别错误问题，“第二位面” 在特定场景下小概率会识别成 “第三位面”
@@ -685,6 +689,7 @@ class DivergentUniverse:
         interact_key = cfg.get_game_hotkey("hotkey_interact", "f")
         is_boss = self.current_stage.endswith("|首领")
         forward_attempts = 0
+        technique_used = False
 
         def stage_visible(max_retries=1):
             return auto.find_element(
@@ -695,21 +700,24 @@ class DivergentUniverse:
         for _ in range(3):
             time.sleep(2)
             enemy_crop = (675 / 1920, 41 / 1080, 274 / 1920, 37 / 1080)
+            enemy_seen = False
+            sprint = get_control_backend(cfg) != "cloud" and not cfg.weekly_divergent_stable_mode
             auto.press_key_down("w")
-            time.sleep(0.2)
-            if get_control_backend(cfg) != "cloud" and not cfg.weekly_divergent_stable_mode:
-                auto.press_key_down("shift")
-            start_time = time.monotonic()
-            while time.monotonic() - start_time < 3:  # 最多等待3秒
-                if auto.find_element("./assets/images/screen/divergent_universe/enemy.png", "image", 0.9, crop=enemy_crop):
-                    log.info("检测到敌对目标")
-                    break
-            else:
-                log.info("未检测到敌对目标")
-            time.sleep(0.8)
-            auto.press_key_up("w")
-            if get_control_backend(cfg) != "cloud" and not cfg.weekly_divergent_stable_mode:
-                auto.press_key_up("shift")
+            try:
+                time.sleep(0.2)
+                if sprint:
+                    auto.press_key_down("shift")
+                start_time = time.monotonic()
+                while time.monotonic() - start_time < 3:
+                    if auto.find_element("./assets/images/screen/divergent_universe/enemy.png", "image", 0.9, crop=enemy_crop):
+                        enemy_seen = True
+                        break
+                log.info("检测到敌对目标" if enemy_seen else "未检测到敌对目标")
+                time.sleep(0.8)
+            finally:
+                auto.press_key_up("w")
+                if sprint:
+                    auto.press_key_up("shift")
 
             if find_interact_prompt(auto, interact_key) and auto.find_element(("战利品", "混沌药箱"), "text", crop=(1205 / 1920, 589 / 1080, 193 / 1920, 49 / 1080), include=True):
                 log.info(f"检测到{auto.matched_text}，尝试点击")
@@ -724,6 +732,19 @@ class DivergentUniverse:
                     return
                 continue
 
+            if enemy_seen and not technique_used and cfg.divergent_technique_enable:
+                technique_used = True
+                delay = max(0, min(10, int(cfg.divergent_technique_delay)))
+                log.info(f"使用秘技，等待 {delay} 秒后普攻")
+                if auto.press_key(cfg.get_game_hotkey("hotkey_technique", "e")) is False:
+                    log.warning("秘技按键未生效，继续尝试普攻")
+                else:
+                    time.sleep(delay)
+                    # 秘技可能已经直接结算，避免在选卡界面继续普攻。
+                    if not stage_visible() and self.check_title():
+                        self.process_stage = not self.stage_finish
+                        return
+
             log.info("尝试进入战斗")
             for _ in range(5):
                 auto.press_mouse()
@@ -731,13 +752,15 @@ class DivergentUniverse:
                 if not stage_visible():
                     break
             for _ in range(100):
-                if self.check_click_close() or self.check_title():
+                if self.check_click_close():
                     time.sleep(2)
-                else:
-                    break
-
-            if self.stage_finish:
-                return
+                    continue
+                # 秘技击败敌人后可能直接选祝福。交回主循环继续选卡或找门，
+                # 避免选完祝福又看见区域标记，被当成进战失败而后退重打。
+                if self.check_title():
+                    self.process_stage = not self.stage_finish
+                    return
+                break
 
             # 进入战斗失败，尝试重新进入
             if stage_visible():
@@ -1201,133 +1224,111 @@ class DivergentUniverse:
         auto.click_element('确认', 'text', None, 10, crop=confirm_crop, include=True)
         time.sleep(2)
 
+    @staticmethod
+    def _apply_guide():
+        """只对确认过的攻略页和编队弹窗操作。识别不全时不猜收藏数或队伍。"""
+        title = (96 / 1920, 63 / 1080, 142 / 1920, 34 / 1080)
+        if not auto.find_element("局内攻略", "text", crop=(85 / 1920, 125 / 1080, 105 / 1920, 46 / 1080),
+                                 max_retries=3, retry_delay=0.5, include=True):
+            log.warning("未找到局内攻略入口，保留当前编队")
+            return
+        if not auto.click_element((55 / 1920, 138 / 1080, 20 / 1920, 20 / 1080), "crop"):
+            log.warning("局内攻略入口点击失败")
+            return
+
+        if not auto.find_element("攻略推荐", "text", crop=title, max_retries=10, retry_delay=0.5, include=True):
+            log.warning("未识别到攻略推荐页，跳过自动应用")
+            return
+        for _ in range(3):
+            time.sleep(0.6)
+            auto.take_screenshot()
+            counts = divergent_cards.guide_favorites(divergent_cards.game_frame(auto.screenshot))
+            if None not in counts:
+                break
+        else:
+            log.warning(f"前四条攻略的收藏数未能全部识别，跳过自动应用：{counts}")
+            return
+
+        index = counts.index(max(counts))
+        log.info(f"攻略收藏数 {counts}，选择第 {index + 1} 条")
+        y = divergent_cards.GUIDE_ROWS[index] + 83
+        if not auto.click_element("快速应用", "text", crop=(1590 / 1920, (y - 20) / 1080, 115 / 1920, 40 / 1080),
+                                  max_retries=3, retry_delay=0.5, include=True):
+            log.warning("未能点击对应攻略的“快速应用”，跳过更换编队")
+            return
+        if not auto.find_element("更换编队", "text", crop=(450 / 1920, 222 / 1080, 138 / 1920, 46 / 1080),
+                                 max_retries=10, retry_delay=0.5, include=True):
+            log.warning("未识别到更换编队弹窗，跳过换队")
+            return
+
+        # 第一行是“不更换编队”，只点击其下方的第一支推荐队伍。
+        if not auto.click_element("使用此队", "text", crop=(1220 / 1920, 461 / 1080, 160 / 1920, 40 / 1080),
+                                  max_retries=4, retry_delay=0.5, include=True):
+            log.warning("未能点击第一支推荐队伍的“使用此队”")
+        else:
+            log.info("已点击第一支推荐队伍的“使用此队”")
+            time.sleep(1)
+
+    @staticmethod
+    def _return_to_equation():
+        """只有仍停留在已知攻略界面才按 Esc，避免误关已经返回的方程界面。"""
+        title = (96 / 1920, 63 / 1080, 142 / 1920, 34 / 1080)
+        for _ in range(8):
+            if auto.find_element("选择方程", "text", crop=title, include=True):
+                return
+            if (auto.find_element("更换编队", "text", crop=(450 / 1920, 222 / 1080, 138 / 1920, 46 / 1080), include=True)
+                    or auto.find_element("攻略推荐", "text", crop=title, include=True)):
+                auto.press_key("esc")
+                time.sleep(1)
+            else:
+                time.sleep(0.5)
+        raise RuntimeError("局内攻略关闭后未能返回选择方程界面，停止本次差分宇宙，避免误点")
+
     def process_equation(self):
-        """
-        处理选择方程界面：优先选择未收集的方程或已展开的方程
-        """
-        equation_positions = [
-            (281 / 1920, 244 / 1080, 417 / 1920, 607 / 1080),
-            (753 / 1920, 243 / 1080, 418 / 1920, 609 / 1080),
-            (1222 / 1920, 243 / 1080, 418 / 1920, 606 / 1080),
-        ]
-
-        has_choose = False
-
         time.sleep(2)
-        # if auto.click_element(("繁育", "巡猎"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #     log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #     has_choose = True
-
-        # if not has_choose:
-        #     if auto.click_element(("欢愉", "智识"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #         log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #         has_choose = True
-
-        if not has_choose:
-            for pos in equation_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/new_equation.png", "image", 0.9, crop=pos):
-                    log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            for pos in equation_positions:
-                if auto.click_element("已展开", "text", crop=pos):
-                    log.info("检测到 “已展开” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的方程")
-            auto.click_element(equation_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1657 / 1920, 948 / 1080, 99 / 1920, 49 / 1080), include=True)
-        time.sleep(2)
+        if self._guide_pending:
+            self._guide_pending = False
+            self._apply_guide()
+            self._return_to_equation()
+            time.sleep(1)
+        self._select_card("equation", "选择方程")
 
     def process_blessing(self):
-        """
-        处理选择祝福界面：优先选择未收集的祝福或建议选项
-        """
-        blessing_positions = [
-            (280 / 1920, 241 / 1080, 409 / 1920, 611 / 1080),
-            (758 / 1920, 242 / 1080, 407 / 1920, 608 / 1080),
-            (1236 / 1920, 242 / 1080, 409 / 1920, 610 / 1080),
-        ]
-
-        blessing2_positions = [
-            (519 / 1920, 241 / 1080, 408 / 1920, 610 / 1080),
-            (999 / 1920, 242 / 1080, 405 / 1920, 609 / 1080),
-        ]
-
-        has_choose = False
-
         time.sleep(2)
-        # if auto.click_element(("繁育", "巡猎"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #     log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #     has_choose = True
-
-        # if not has_choose:
-        #     if auto.click_element(("欢愉", "智识"), "text", 0.9, crop=(274 / 1920, 790 / 1080, 1371 / 1920, 59 / 1080), include=True):
-        #         log.info(f"检测到“{auto.matched_text}”选项，尝试点击")
-        #         has_choose = True
-
-        if not has_choose:
-            for pos in blessing_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/new_blessing.png", "image", 0.9, crop=pos,):
-                    log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            for pos in blessing_positions:
-                if auto.click_element("./assets/images/screen/divergent_universe/rec_blessing.png", "image", 0.9, crop=pos):
-                    log.info("检测到建议选项，尝试点击")
-                    has_choose = True
-                    break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的祝福")
-            auto.click_element(blessing2_positions[0], 'crop')
-            auto.click_element(blessing_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1644 / 1920, 934 / 1080, 88 / 1920, 48 / 1080), include=True)
-        time.sleep(2)
+        self._select_card("blessing", "选择祝福")
 
     def process_relic_selection(self):
-        """
-        处理选择奇物界面：优先选择未收集的奇物或建议选项
-        """
-        relic_positions = [
-            (281 / 1920, 242 / 1080, 407 / 1920, 610 / 1080),
-            (757 / 1920, 242 / 1080, 410 / 1920, 610 / 1080),
-            (1235 / 1920, 242 / 1080, 410 / 1920, 610 / 1080),
-        ]
-        relic2_positions = [
-            (517 / 1920, 242 / 1080, 409 / 1920, 610 / 1080),
-            (997 / 1920, 241 / 1080, 405 / 1920, 609 / 1080)
-        ]
-
         time.sleep(2)
-        has_choose = False
+        self._select_card("relic", "选择奇物")
 
-        for pos in relic_positions:
-            if auto.click_element("./assets/images/screen/divergent_universe/new_relic.png", "image", 0.9, crop=pos):
-                log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                has_choose = True
-                break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的奇物")
-            auto.click_element(relic2_positions[0], 'crop')
-            auto.click_element(relic_positions[1], 'crop')
-            has_choose = True
+    @staticmethod
+    def _select_card(kind, title):
+        # 在同一帧中判断布局、图鉴、推荐和品质，避免多次截图拼出错误的优先级。
+        auto.take_screenshot()
+        rgb = divergent_cards.game_frame(auto.screenshot)
+        if title not in divergent_cards.read_line(rgb[63:97, 96:238]):
+            log.warning(f"未能再次确认“{title}”界面，等待重新识别")
+            return
+        cards = divergent_cards.detect_cards(rgb, kind)
+        card, reason = divergent_cards.choose_card(
+            cards, prefer_new=cfg.divergent_prefer_new, prefer_expanded=cfg.divergent_prefer_expanded,
+            prefer_recommended=cfg.divergent_prefer_recommended, prefer_quality=cfg.divergent_prefer_quality,
+        )
+        log.debug(f"{title}识别结果：{cards}")
+        log.info(f"{title}：按{reason}选择第 {cards.index(card) + 1} 张")
+        position = ((card.x - 45) / 1920, 408 / 1080, 90 / 1920, 100 / 1080)
+        if not auto.click_element(position, "crop"):
+            log.warning(f"{title}卡片点击失败，等待重新识别")
+            return
 
         time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(1660 / 1920, 948 / 1080, 93 / 1920, 49 / 1080), include=True)
+        # 奇迹的左边是重随按钮，不能让 OCR 把两处文字合并后点到按钮间隙。
+        if kind == "wish":
+            confirm = (895 / 1920, 942 / 1080, 368 / 1920, 62 / 1080)
+        else:
+            confirm = (1620 / 1920, 931 / 1080, 170 / 1920, 69 / 1080)
+        if not auto.click_element("确认", "text", max_retries=5, crop=confirm, include=True):
+            log.warning(f"{title}未能点击确认，等待重新识别")
         time.sleep(2)
 
     def process_relic_discard(self):
@@ -1391,37 +1392,8 @@ class DivergentUniverse:
         raise RuntimeError("奇物损毁：点击后界面未退出，停止任务并保留现场")
 
     def process_wish(self):
-        """
-        处理愿力满盈界面：优先选择未收集的奇迹或建议选项
-        """
-        wish_positions = [
-            (268 / 1920, 244 / 1080, 406 / 1920, 627 / 1080),
-            (756 / 1920, 245 / 1080, 408 / 1920, 624 / 1080),
-            (1246 / 1920, 245 / 1080, 406 / 1920, 623 / 1080),
-        ]
-        wish2_positions = [
-            (519 / 1920, 257 / 1080, 392 / 1920, 599 / 1080),
-            (1008 / 1920, 258 / 1080, 392 / 1920, 598 / 1080),
-        ]
-
-        has_choose = False
-
         time.sleep(2)
-        for pos in wish_positions:
-            if auto.click_element("./assets/images/screen/divergent_universe/new_wish.png", "image", 0.9, crop=pos):
-                log.info("检测到 “图鉴未收集” 选项，尝试点击")
-                has_choose = True
-                break
-
-        if not has_choose:
-            log.info("未检测到优先可选项，默认选择中间的奇迹")
-            auto.click_element(wish2_positions[0], 'crop')
-            auto.click_element(wish_positions[1], 'crop')
-            has_choose = True
-
-        time.sleep(1)
-        auto.click_element('确认', 'text', None, 10, crop=(551 / 1920, 942 / 1080, 805 / 1920, 62 / 1080), include=True)
-        time.sleep(2)
+        self._select_card("wish", "愿力满盈")
 
     def process_next_station(self):
         # 战斗/精英/事件/异常/奖励/财富/冒险/商店/铸造/空白 奇遇（宝箱/祝福/奇物合成/铸造/惊喜升级） 首领/休整/转化
@@ -1470,7 +1442,6 @@ class DivergentUniverse:
             else:
                 priority_map.update({
                     "战斗": 1,
-                    "精英": 1,
                     "事件": 2,
                     "奖励": 2,
                     "异常": 2,
@@ -1478,6 +1449,7 @@ class DivergentUniverse:
                     "空白": 3,
                     "商店": 3,
                     "财富": 3,
+                    "精英": 4,
                 })
 
             # 获取每个站点的优先级，None 的优先级设为最低（优先级最高）
@@ -1770,9 +1742,10 @@ class DivergentUniverse:
 
     def check_click_close(self):
         """
-        检查并点击 “点击空白处关闭” 或 “点击领取今日补给” 的按钮
+        关闭奖励、跳过站点获取动画或领取今日补给。
         """
-        if auto.click_element(("点击空白处关闭", "点击领取今日补给"), 'text', None, crop=(816 / 1920, 778 / 1080, 284 / 1920, 298 / 1080), include=True):
+        if auto.click_element(("点击空白处关闭", "点击空白处跳过", "点击领取今日补给"), "text",
+                              crop=(816 / 1920, 778 / 1080, 284 / 1920, 298 / 1080), include=True):
             log.info(f"检测到 “{auto.matched_text}” 的按钮，尝试点击")
             return True
         return False
