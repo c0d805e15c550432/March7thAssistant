@@ -31,6 +31,19 @@
 
 </div>
 
+## 本分支的差分宇宙增强
+
+本仓库基于 [moesnow/March7thAssistant](https://github.com/moesnow/March7thAssistant) 二次开发。要使用下列功能，请按[源码运行](#源码运行)启动本仓库的 `app.py`。下方官网和安装包链接指向上游版本。
+
+在 **任务 → 差分宇宙 → 积分奖励** 中可调整 7 项设置，包括自动应用攻略、4 项选卡偏好、战前秘技和等待时间。
+
+- 新开局时比较前四条局内攻略的收藏数，应用收藏最多的一条并选择第一支推荐队伍。中途接管时保留当前编队。
+- 方程依次优先选未收集、已展开、橙色推荐、蓝色推荐、最高品质。祝福、奇物和奇迹跳过已展开这一步。同级选最左侧，无法判定时三选一取中间、二选一取左侧。
+- 识别到敌人后按游戏设置的秘技键，默认等待 2 秒再普攻。等待时间可调为 0 至 10 秒。
+- 精英站点默认排在可配置站点的最后。启用自定义优先级时沿用你的排序。
+
+选卡和攻略流程已通过简体中文截图离线回放，尚未验证完整实战。
+
 ## 功能简介
 
 - **日常**：清体力、每日实训、领取奖励、委托、锄大地
@@ -85,7 +98,7 @@ Windows 下如果通过终端启动，建议使用管理员模式打开 PowerShe
 
 ```cmd
 # 安装（推荐使用虚拟环境）
-git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
+git clone --recurse-submodules https://github.com/c0d805e15c550432/March7thAssistant
 cd March7thAssistant
 pip install -r requirements.txt
 python -m tools.i18n compile
@@ -107,7 +120,7 @@ python -m tools.i18n compile
 
 ```cmd
 # 安装（使用 uv）
-git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
+git clone --recurse-submodules https://github.com/c0d805e15c550432/March7thAssistant
 cd March7thAssistant
 uv sync
 uv run python -m tools.i18n compile
